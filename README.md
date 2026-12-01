@@ -17,6 +17,10 @@ Monitor de CPU, RAM, GPU, disco e rede para Windows, escrito em Rust.
 
 </div>
 
+## Prévia
+
+![StatsBar na barra de tarefas, mostrando CPU, RAM, GPU, disco e rede](assets/statsbar-panel.png)
+
 ## Baixar
 
 Abra [Releases](https://github.com/Indraa-x/StatsBar/releases) e procure **StatsBar-Rust.exe** em **Assets**. O executável é portátil e roda no Windows 10 e 11 x64.
