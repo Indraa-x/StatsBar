@@ -2,19 +2,37 @@
 
 # StatsBar
 
-**CPU, RAM, GPU, disco e rede na barra de tarefas do Windows.**
+**Seu PC em números, direto na barra de tarefas.**
 
-Windows 10/11 · x64 · Rust nativo
+Monitor de CPU, RAM, GPU, disco e rede para Windows, escrito em Rust.
 
-[Baixar StatsBar](../../releases/latest) · [Compilar](#compilar) · [Como usar](#usar)
+[![Downloads totais](https://img.shields.io/github/downloads/Indraa-x/StatsBar/total?label=downloads&color=4c1)](https://github.com/Indraa-x/StatsBar/releases)
+[![Downloads da última release](https://img.shields.io/github/downloads/Indraa-x/StatsBar/latest/total?label=downloads%40latest&color=4c1)](https://github.com/Indraa-x/StatsBar/releases/latest)
+[![Última release](https://img.shields.io/github/v/release/Indraa-x/StatsBar?label=release&color=007ec6)](https://github.com/Indraa-x/StatsBar/releases)
+[![Windows 10 e 11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4)](#baixar)
+
+[**Baixar StatsBar**](https://github.com/Indraa-x/StatsBar/releases) · [Recursos](#recursos) · [Como usar](#usar) · [Compilar](#compilar)
 
 </div>
 
-## O que dá para fazer
+## Baixar
 
-- Ver o uso de CPU, RAM, GPU e disco e acompanhar as taxas de download e upload.
-- Personalizar as cores pelo seletor visual ou por código HEX e ligar ou desligar os gráficos.
-- Manter o painel em segundo plano. Ele se recolhe ao detectar tela cheia no monitor da barra.
+Abra [Releases](https://github.com/Indraa-x/StatsBar/releases) e procure **StatsBar-Rust.exe** em **Assets**. O executável é portátil e roda no Windows 10 e 11 x64.
+
+## Recursos
+
+| Recurso | O que você pode acompanhar ou ajustar |
+| --- | --- |
+| **CPU, RAM e GPU** | Percentual de uso direto na barra de tarefas |
+| **Disco e rede** | Tempo ativo do disco e taxas de download e upload |
+| **Personalização** | Roda de cores, código HEX, gráficos opcionais e modo preto e branco |
+| **Tela cheia** | O painel se recolhe ao detectar uma janela em tela cheia no monitor da barra e volta quando você sai |
+
+## Usar
+
+Abra o executável para mostrar o painel e a personalização. **Concluir** mantém o painel em segundo plano. O menu perto do relógio oferece **Personalizar…** e **Sair**. Use `--sem-menu` para iniciar sem abrir a personalização. O painel se recolhe ao detectar tela cheia no monitor da barra.
+
+As cores e a opção **Gráficos** são salvas em `%LOCALAPPDATA%\StatsBar\appearance.ini`. Se essa pasta estiver indisponível, o app tenta gravar `StatsBar.appearance.ini` ao lado do executável. **Mostrar painel** e **Preto e branco** duram pela sessão. O app lê contadores locais do Windows e não envia telemetria.
 
 ## Compilar
 
@@ -26,13 +44,7 @@ cargo build --release --locked --offline
 
 O executável compilado fica em `target/release/StatsBar.exe`. O Cargo não precisa baixar crates.
 
-## Usar
-
-Abra o executável para mostrar o painel e a personalização. **Concluir** mantém o painel em segundo plano. O menu perto do relógio oferece **Personalizar…** e **Sair**. Use `--sem-menu` para iniciar sem abrir a personalização. O painel se recolhe ao detectar tela cheia no monitor da barra.
-
-As cores e a opção **Gráficos** são salvas em `%LOCALAPPDATA%\StatsBar\appearance.ini`. Se essa pasta estiver indisponível, o app tenta gravar `StatsBar.appearance.ini` ao lado do executável. **Mostrar painel** e **Preto e branco** duram pela sessão. O app lê contadores locais do Windows e não envia telemetria.
-
-## Executável portátil 2.6.0
+## Verificar o executável
 
 `StatsBar-Rust.exe` está sem assinatura digital. SHA-256 do binário distribuído:
 
