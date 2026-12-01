@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/statsbar-logo.png" width="96" height="96" alt="Ícone do StatsBar">
+
 # StatsBar
 
 **Seu PC em números, direto na barra de tarefas.**
