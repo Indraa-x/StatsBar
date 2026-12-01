@@ -1,0 +1,7 @@
+/target/
+/StatsBar.appearance.ini
+/StatsBar.appearance.*.tmp
+/*.exe
+/*.pdb
+.env
+.env.*
