@@ -58,5 +58,5 @@ O executável compilado fica em `target/release/StatsBar.exe`. O Cargo não prec
 `StatsBar-Rust.exe` está sem assinatura digital. SHA-256 do binário distribuído:
 
 ```text
-5d4ba564fd9aff81e09cb1da3fc0d88828eb692c5b04bd6a3b549ff5deaeae39
+fe31333b29833f33888d99776ab2784d5e86d1c4dbdc7be6b378dc8fbfafbae9
 ```
