@@ -37,7 +37,7 @@ const HEIGHT: i32 = 36;
 const HISTORY: usize = 28;
 
 #[derive(Clone, Copy)]
-struct Settings { enabled: bool, docked: bool, mono: bool }
+struct Settings { docked: bool, mono: bool }
 struct PanelData {
     display: Sample,
     history: [[u64; HISTORY]; 5],
@@ -77,7 +77,7 @@ impl PanelData {
 }
 
 thread_local! {
-    static SETTINGS: Cell<Settings> = const { Cell::new(Settings { enabled: true, docked: true, mono: false }) };
+    static SETTINGS: Cell<Settings> = const { Cell::new(Settings { docked: true, mono: false }) };
     static TARGET: Cell<Option<Rect>> = const { Cell::new(None) };
     static PANEL: RefCell<PanelData> = RefCell::new(PanelData::new());
     static ACTIVE_WINDOW: Cell<Handle> = const { Cell::new(0) };
@@ -273,9 +273,7 @@ unsafe extern "system" fn controller_proc(window: Handle, msg: u32, wp: usize, l
             _ => {}
         },
         RESTORE => {
-            SETTINGS.set(Settings { enabled: true, ..SETTINGS.get() });
             move_panel(window);
-            preferences::refresh_panel_options();
             if wp != 0 { preferences::open(); }
         }
         REFRESH => {
@@ -370,8 +368,7 @@ unsafe fn choose_rect(window: Handle, dock: bool) -> Option<Rect> {
 
 unsafe fn move_panel(window: Handle) {
     let settings = SETTINGS.get();
-    let target = if settings.enabled { choose_rect(window, settings.docked) } else { None };
-    let Some(rect) = target else {
+    let Some(rect) = choose_rect(window, settings.docked) else {
         TARGET.set(None);
         FULLSCREEN_ACTIVE.set(false);
         hide_surface();

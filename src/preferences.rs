@@ -10,12 +10,10 @@ const APPLY: i32 = 201;
 const GRAPHS: i32 = 202;
 const RESET: i32 = 203;
 const CLOSE: i32 = 204;
-const SHOW_PANEL: i32 = 205;
 const MONO_PANEL: i32 = 206;
 const STARTUP: i32 = 207;
-const PANEL_SWITCHES: [(i32, &str); 4] = [
-    (SHOW_PANEL, "Mostrar painel"), (MONO_PANEL, "Preto e branco"), (GRAPHS, "Gráficos"),
-    (STARTUP, "Iniciar com o Windows"),
+const PANEL_SWITCHES: [(i32, &str); 3] = [
+    (STARTUP, "Iniciar com o Windows"), (MONO_PANEL, "Preto e branco"), (GRAPHS, "Gráficos"),
 ];
 const SLOT: i32 = 100;
 const LABELS: [&str; 7] = ["CPU", "RAM", "GPU", "Disco", "Rede", "Fundo", "Texto"];
@@ -365,13 +363,12 @@ fn color_swatch() -> Rect { rect(500, 219, 137, 35) }
 fn notice_bounds() -> Rect { rect(277, 387, 374, 18) }
 fn edit_bounds() -> Rect { rect(500, 288, 137, 32) }
 fn edit_text_bounds() -> Rect { rect(511, 295, 115, 20) }
-fn lower() -> [(i32, &'static str, Rect); 7] {
+fn lower() -> [(i32, &'static str, Rect); 6] {
     [
         (APPLY, "Aplicar HEX", rect(500, 330, 137, 33)),
-        (SHOW_PANEL, PANEL_SWITCHES[0].1, rect(28, 440, 198, 34)),
-        (MONO_PANEL, PANEL_SWITCHES[1].1, rect(242, 440, 198, 34)),
-        (GRAPHS, "Gráficos", rect(456, 440, 198, 34)),
-        (STARTUP, PANEL_SWITCHES[3].1, rect(28, 484, 234, 34)),
+        (STARTUP, PANEL_SWITCHES[0].1, rect(28, 440, 224, 34)),
+        (MONO_PANEL, PANEL_SWITCHES[1].1, rect(265, 440, 181, 34)),
+        (GRAPHS, PANEL_SWITCHES[2].1, rect(459, 440, 195, 34)),
         (RESET, "Restaurar padrão", rect(390, 484, 152, 34)),
         (CLOSE, "Concluir", rect(554, 484, 97, 34)),
     ]
@@ -508,10 +505,8 @@ fn switch_index(id: i32) -> Option<usize> {
 }
 
 fn panel_option(id: i32) -> bool {
-    let settings = SETTINGS.get();
     match id {
-        SHOW_PANEL => settings.enabled,
-        MONO_PANEL => settings.mono,
+        MONO_PANEL => SETTINGS.get().mono,
         GRAPHS => APPEARANCE.get().graphs,
         STARTUP => STARTUP_ENABLED.get(),
         _ => false,
@@ -549,10 +544,6 @@ unsafe fn update_switch_caption(window: Handle, id: i32, label: &str, enabled: b
     InvalidateRect(button, ptr::null(), 0);
 }
 
-pub unsafe fn refresh_panel_options() {
-    let window = WINDOW.get();
-    if window != 0 { update_panel_options(window); }
-}
 unsafe fn repaint(window: Handle) {
     InvalidateRect(window, ptr::null(), 0);
     for (id, _, _) in slots().chain(lower()) {
@@ -1042,15 +1033,10 @@ unsafe fn command(window: Handle, id: i32) {
                 if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
                 save_notice(window);
             }
-            SHOW_PANEL | MONO_PANEL => {
+            MONO_PANEL => {
                 let mut settings = SETTINGS.get();
-                if id == SHOW_PANEL {
-                    settings.enabled = !settings.enabled;
-                } else {
-                    settings.mono = !settings.mono;
-                }
+                settings.mono = !settings.mono;
                 SETTINGS.set(settings);
-                if id == SHOW_PANEL { crate::move_panel(crate::ACTIVE_WINDOW.get()); }
                 if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
                 update_panel_options(window);
                 redraw_preview();
@@ -1276,7 +1262,7 @@ unsafe fn draw_button(dc: Handle, item: &DrawItem) {
         put(dc, FONTS.get()[2], scaled(132), scaled(9) + offset, mix(MUTED, WHITE, hover / 3), &hex(value));
     } else if let Some(index) = switch_index(id) {
         let now = Instant::now();
-        let track_x = 149;
+        let track_x = bounds.width() * 96 / DPI.get() - 49;
         let caption = PANEL_SWITCHES[index].1;
         let position = SWITCH_MOTION.get()[index].amount(now);
         let amount = (position * 100.0).round() as u32;
