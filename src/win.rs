@@ -63,6 +63,7 @@ pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 #[link(name = "user32")]
 extern "system" {
     pub fn RegisterClassW(class: *const Class) -> u16;
+    pub fn MessageBoxW(window: Handle, text: *const u16, title: *const u16, flags: u32) -> i32;
     pub fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Handle, menu: Handle, instance: Handle, data: *mut c_void) -> Handle;
     pub fn DefWindowProcW(window: Handle, msg: u32, wp: usize, lp: isize) -> isize;
     pub fn GetMessageW(msg: *mut Message, window: Handle, min: u32, max: u32) -> i32;
@@ -148,6 +149,7 @@ extern "system" {
     pub fn SetBkColor(dc: Handle, color: u32) -> u32;
     pub fn SetTextColor(dc: Handle, color: u32) -> u32;
     pub fn TextOutW(dc: Handle, x: i32, y: i32, text: *const u16, len: i32) -> i32;
+    pub fn GetTextExtentPoint32W(dc: Handle, text: *const u16, len: i32, size: *mut Point) -> i32;
     pub fn RoundRect(dc: Handle, left: i32, top: i32, right: i32, bottom: i32, w: i32, h: i32) -> i32;
     pub fn Polygon(dc: Handle, points: *const Point, count: i32) -> i32;
     pub fn Polyline(dc: Handle, points: *const Point, count: i32) -> i32;

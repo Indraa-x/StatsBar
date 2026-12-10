@@ -38,8 +38,10 @@ impl Drop for Module {
 }
 
 struct Engine { index: [u32; 2], previous: Option<u64> }
+#[repr(C)]
+struct EngineTime { runtime: u64, process_query_succeeded: u8 }
 struct Adapter { object: Com, query: GetWithInput, engines: Vec<Engine> }
-pub struct DxGpu { adapters: Vec<Adapter>, _module: Module, time: Option<Instant> }
+pub struct DxGpu { adapters: Vec<Adapter>, list: Com, _module: Module, time: Option<Instant> }
 
 impl DxGpu {
     pub fn open() -> Option<Self> {
@@ -58,28 +60,35 @@ impl DxGpu {
             let count: GetCount = mem::transmute(list.method(4));
             let adapter_at: GetAdapter = mem::transmute(list.method(3));
             let mut adapters = Vec::new();
-            for index in 0..count(list.0).min(32) {
+            for index in 0..count(list.0) {
                 raw = ptr::null_mut();
-                if let Some(object) = Com::result(adapter_at(list.0, index, &ADAPTER, &mut raw), raw) {
-                    if let Some(adapter) = Adapter::new(object) { adapters.push(adapter); }
-                }
+                let object = Com::result(adapter_at(list.0, index, &ADAPTER, &mut raw), raw)?;
+                let property: GetProperty = mem::transmute(object.method(6));
+                let mut hardware = 0_u8;
+                if property(object.0, 11, 1, ptr::addr_of_mut!(hardware).cast()) < 0 { return None; }
+                if hardware != 0 { adapters.push(Adapter::new(object)?); }
             }
             if adapters.is_empty() { return None; }
-            Some(Self { adapters, _module: module, time: None })
+            Some(Self { adapters, list, _module: module, time: None })
         }
     }
 
     pub fn read(&mut self) -> Option<u8> {
+        let stale: unsafe extern "system" fn(Raw) -> bool = unsafe { mem::transmute(self.list.method(5)) };
+        if unsafe { stale(self.list.0) } { return None; }
         let now = Instant::now();
         let elapsed = self.time.replace(now).map(|old| now.duration_since(old).as_micros()).unwrap_or(0);
         let mut busiest = None;
         for adapter in &mut self.adapters {
             for engine in &mut adapter.engines {
-                let mut runtime = 0_u64;
+                // DXCoreEngineQueryInput includes the process ID (zero for adapter-wide usage).
+                let input = [engine.index[0], engine.index[1], 0];
+                let mut output = EngineTime { runtime: 0, process_query_succeeded: 0 };
                 let status = unsafe {
-                    (adapter.query)(adapter.object.0, ENGINE_RUNNING_TIME, 8, engine.index.as_ptr().cast(), 8, ptr::addr_of_mut!(runtime).cast())
+                    (adapter.query)(adapter.object.0, ENGINE_RUNNING_TIME, mem::size_of_val(&input), input.as_ptr().cast(), mem::size_of_val(&output), ptr::addr_of_mut!(output).cast())
                 };
-                if status < 0 { engine.previous = None; continue; }
+                if status < 0 { engine.previous = None; return None; }
+                let runtime = output.runtime;
                 if let Some(delta) = engine.previous.replace(runtime).and_then(|last| runtime.checked_sub(last)) {
                     if elapsed != 0 {
                         let load = ((u128::from(delta) * 100 + elapsed / 2) / elapsed).min(100) as u8;
@@ -102,12 +111,14 @@ impl Adapter {
         let mut physical = 0_u32;
         if property(object.0, PHYSICAL_COUNT, 4, ptr::addr_of_mut!(physical).cast()) < 0 { return None; }
         let mut engines = Vec::new();
-        for device in 0..physical.min(32) {
+        if physical > 32 { return None; }
+        for device in 0..physical {
             let mut count = 0_u32;
             if input(object.0, ENGINE_COUNT, 4, ptr::addr_of!(device).cast(), 4, ptr::addr_of_mut!(count).cast()) < 0 {
-                continue;
+                return None;
             }
-            for engine in 0..count.min(128) {
+            if count == 0 || count > 128 { return None; }
+            for engine in 0..count {
                 engines.push(Engine { index: [device, engine], previous: None });
             }
         }

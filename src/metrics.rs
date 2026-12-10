@@ -72,7 +72,8 @@ pub struct Metrics {
     previous_net: Vec<(u64, u64, u64)>,
     next_net: Vec<(u64, u64, u64)>,
     net_time: Option<Instant>,
-    pdh: Pdh,
+    pdh: Option<Pdh>,
+    first_sample: bool,
     gpu_failures: u8,
     dx_checked: bool,
     dx_gpu: Option<crate::gpu::DxGpu>,
@@ -82,9 +83,11 @@ pub struct Metrics {
 
 impl Metrics {
     pub fn new() -> Self {
+        let dx_gpu = crate::gpu::DxGpu::open();
         Self {
             previous_cpu: None, previous_net: Vec::new(), next_net: Vec::new(), net_time: None,
-            pdh: Pdh::new(), gpu_failures: 0, dx_checked: false, dx_gpu: None, nvidia: None, drives: Drives::default(),
+            pdh: dx_gpu.is_none().then(Pdh::new), first_sample: true,
+            gpu_failures: 0, dx_checked: false, dx_gpu, nvidia: None, drives: Drives::default(),
         }
     }
 
@@ -94,22 +97,44 @@ impl Metrics {
         memory.len = mem::size_of::<Memory>() as u32;
         let ram = (unsafe { GlobalMemoryStatusEx(&mut memory) } != 0 && memory.total != 0)
             .then(|| percent((memory.total.saturating_sub(memory.available)) as f64 * 100.0 / memory.total as f64));
-        let (mut gpu, disk) = self.pdh.read();
-        if gpu.is_none() {
+        let (gpu, disk) = self.read_gpu_disk();
+        let (download, upload) = self.read_network();
+        Sample { percent: [cpu, ram, gpu, disk], download, upload }
+    }
+
+    fn read_gpu_disk(&mut self) -> (Option<u8>, Option<u8>) {
+        let mut native_gpu = None;
+        let mut native_disk = None;
+        let used_native = self.pdh.is_none();
+        if used_native {
+            native_gpu = self.dx_gpu.as_mut().and_then(crate::gpu::DxGpu::read);
+            native_disk = self.drives.read(true);
+            if mem::take(&mut self.first_sample) || (native_gpu.is_some() && native_disk.is_some()) {
+                return (native_gpu, native_disk);
+            }
+            if native_gpu.is_none() { self.dx_gpu = None; }
+        }
+        let (counter_gpu, disk) = self.pdh.get_or_insert_with(Pdh::new).read();
+        let gpu = if let Some(value) = counter_gpu {
+            self.gpu_failures = 0;
+            self.dx_checked = false;
+            self.dx_gpu = None;
+            self.nvidia = None;
+            Some(value)
+        } else if used_native {
+            native_gpu
+        } else {
             self.gpu_failures = self.gpu_failures.saturating_add(1);
             if self.gpu_failures >= 2 && !self.dx_checked {
                 self.dx_checked = true;
                 self.nvidia = crate::gpu::NvidiaGpu::open();
-                if self.nvidia.is_none() { self.dx_gpu = crate::gpu::DxGpu::open(); }
+                if self.nvidia.is_none() && self.dx_gpu.is_none() { self.dx_gpu = crate::gpu::DxGpu::open(); }
             }
-            gpu = self.nvidia.as_ref().and_then(crate::gpu::NvidiaGpu::read)
-                .or_else(|| self.dx_gpu.as_mut().and_then(crate::gpu::DxGpu::read));
-        } else {
-            self.gpu_failures = 0;
-        }
-        let (download, upload) = self.read_network();
-        let disk = disk.or_else(|| self.drives.read());
-        Sample { percent: [cpu, ram, gpu, disk], download, upload }
+            self.nvidia.as_ref().and_then(crate::gpu::NvidiaGpu::read)
+                .or_else(|| self.dx_gpu.as_mut().and_then(crate::gpu::DxGpu::read))
+        };
+        let disk = disk.or_else(|| if used_native { native_disk } else { self.drives.read(false) });
+        (gpu, disk)
     }
 
     fn read_cpu(&mut self) -> Option<u8> {
@@ -241,16 +266,18 @@ struct Drive { name: Vec<u16>, physical: bool, previous: Option<DiskPerformance>
 #[derive(Default)]
 struct Drives { drives: Vec<Drive>, until_refresh: u8 }
 impl Drives {
-    fn read(&mut self) -> Option<u8> {
+    fn read(&mut self, require_all_physical: bool) -> Option<u8> {
         if self.until_refresh == 0 {
             self.refresh();
             self.until_refresh = 20;
         }
         self.until_refresh -= 1;
         let (mut physical, mut volumes) = (None, None);
+        let mut complete = true;
         for drive in &mut self.drives {
+            if require_all_physical && !drive.physical { continue; }
             let handle = unsafe { CreateFileW(drive.name.as_ptr(), 0, 7, ptr::null_mut(), 3, 0, 0) };
-            if handle == -1 { drive.previous = None; continue; }
+            if handle == -1 { drive.previous = None; complete = false; continue; }
             let mut current = DiskPerformance::default();
             let mut returned = 0;
             let size = mem::size_of::<DiskPerformance>() as u32;
@@ -259,7 +286,7 @@ impl Drives {
                 win::CloseHandle(handle);
                 status != 0 && returned >= size
             };
-            if !ok { drive.previous = None; continue; }
+            if !ok { drive.previous = None; complete = false; continue; }
             if let Some(previous) = drive.previous.replace(current) {
                 let elapsed = current.query_time.saturating_sub(previous.query_time);
                 let idle = current.idle_time.saturating_sub(previous.idle_time);
@@ -267,9 +294,12 @@ impl Drives {
                     let usage = percent(100.0 * (1.0 - idle as f64 / elapsed as f64));
                     let busiest = if drive.physical { &mut physical } else { &mut volumes };
                     *busiest = Some(busiest.unwrap_or(0).max(usage));
+                    continue;
                 }
             }
+            complete = false;
         }
+        if require_all_physical && !complete { return None; }
         physical.or(volumes)
     }
 

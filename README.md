@@ -31,7 +31,7 @@ Abra [Releases](https://github.com/Indraa-x/StatsBar/releases) e procure **Stats
 | --- | --- |
 | **CPU, RAM e GPU** | Percentual de uso direto na barra de tarefas |
 | **Disco e rede** | Tempo ativo do disco e taxas de download e upload |
-| **Personalização** | Roda de cores, código HEX, gráficos opcionais e modo preto e branco |
+| **Personalização** | Roda de cores, código HEX, gráficos opcionais e fonte personalizada para o mini painel |
 | **Tela cheia** | O painel se recolhe ao detectar uma janela em tela cheia no monitor da barra e volta quando você sai |
 | **Inicialização** | Opção para iniciar em segundo plano ao entrar no Windows |
 
@@ -41,7 +41,9 @@ Abra o executável para mostrar o painel e a personalização. **Concluir** mant
 
 Em **Personalizar…**, ative **Iniciar com o Windows** para carregar o painel e o ícone perto do relógio ao entrar na sua conta, com a janela de personalização fechada. A opção começa desativada. Guarde o executável em uma pasta fixa. Se mudar o executável de lugar, desative e reative a opção na nova cópia.
 
-As cores e a opção **Gráficos** são salvas em `%LOCALAPPDATA%\StatsBar\appearance.ini`. Se essa pasta estiver indisponível, o app tenta gravar `StatsBar.appearance.ini` ao lado do executável. **Preto e branco** dura pela sessão. O app lê contadores locais do Windows e não envia telemetria.
+Em **Personalizar… → Fonte personalizada…**, escolha uma fonte do Windows ou carregue um arquivo `.ttf` ou `.otf`. A prévia e o mini painel mostram a mudança na hora. O StatsBar usa o arquivo de forma privada e volta a carregá-lo ao iniciar, então mantenha o arquivo na pasta escolhida. Use **Usar fonte padrão** para voltar à Segoe UI.
+
+As cores, a fonte e a opção **Gráficos** são salvas em `%LOCALAPPDATA%\StatsBar\appearance.ini`. Se essa pasta estiver indisponível, o app tenta gravar `StatsBar.appearance.ini` ao lado do executável. O app lê contadores locais do Windows e não envia telemetria.
 
 ## Compilar
 
@@ -58,5 +60,5 @@ O executável compilado fica em `target/release/StatsBar.exe`. O Cargo não prec
 `StatsBar-Rust.exe` está sem assinatura digital. SHA-256 do binário distribuído:
 
 ```text
-b7f18a599c12931648632be9d2295ceedf447930da8b15ecfedc6da794775ed6
+02bec2e5865b2e2fc1defe761c3aa4b94516d2a5b92db2560cfa4a4c0511270b
 ```

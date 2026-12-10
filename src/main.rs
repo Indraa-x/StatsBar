@@ -2,6 +2,7 @@
 
 mod gpu;
 mod metrics;
+mod panel_font;
 mod preferences;
 mod startup;
 mod win;
@@ -37,7 +38,7 @@ const HEIGHT: i32 = 36;
 const HISTORY: usize = 28;
 
 #[derive(Clone, Copy)]
-struct Settings { docked: bool, mono: bool }
+struct Settings { docked: bool }
 struct PanelData {
     display: Sample,
     history: [[u64; HISTORY]; 5],
@@ -59,17 +60,34 @@ impl PanelData {
         self.history[4][self.next] = self.display.download.unwrap_or(0).saturating_add(self.display.upload.unwrap_or(0));
         self.next = (self.next + 1) % HISTORY;
     }
-    unsafe fn fonts(&mut self, dpi: i32) -> [Handle; 3] {
+    unsafe fn fonts(&mut self, dc: Handle, dpi: i32) -> [Handle; 3] {
         if self.font_dpi != dpi {
             self.drop_fonts();
-            for (font, (size, weight)) in self.fonts.iter_mut().zip([(10, 600), (14, 650), (11, 600)]) {
-                *font = ui_font((size * dpi + 48) / 96, weight);
+            let face = panel_font::face();
+            let family = wide(&face);
+            let roles = [(10, 600, 37, "DISCO"), (14, 650, 37, "100%"), (11, 600, 63, "999,9 MB/s")];
+            for (font, (size, weight, space, sample)) in self.fonts.iter_mut().zip(roles) {
+                let height = (size * dpi + 48) / 96;
+                *font = named_font(height, weight, &family);
+                if face != panel_font::DEFAULT && *font != 0 {
+                    let previous = SelectObject(dc, *font);
+                    let sample = wide(sample);
+                    let mut extent = Point::default();
+                    GetTextExtentPoint32W(dc, sample.as_ptr(), (sample.len() - 1) as i32, &mut extent);
+                    SelectObject(dc, previous);
+                    let available = (space * dpi + 48) / 96;
+                    if extent.x > available {
+                        let smaller = named_font((height * available / extent.x).max(1), weight, &family);
+                        if smaller != 0 { DeleteObject(*font); *font = smaller; }
+                    }
+                }
             }
             self.font_dpi = dpi;
         }
         self.fonts
     }
     unsafe fn drop_fonts(&mut self) {
+        self.font_dpi = 0;
         for font in &mut self.fonts {
             if *font != 0 { DeleteObject(*font); *font = 0; }
         }
@@ -77,7 +95,7 @@ impl PanelData {
 }
 
 thread_local! {
-    static SETTINGS: Cell<Settings> = const { Cell::new(Settings { docked: true, mono: false }) };
+    static SETTINGS: Cell<Settings> = const { Cell::new(Settings { docked: true }) };
     static TARGET: Cell<Option<Rect>> = const { Cell::new(None) };
     static PANEL: RefCell<PanelData> = RefCell::new(PanelData::new());
     static ACTIVE_WINDOW: Cell<Handle> = const { Cell::new(0) };
@@ -107,7 +125,7 @@ fn main() {
         return;
     }
     if args.iter().any(|arg| arg == "--acima-da-barra") {
-        SETTINGS.set(Settings { docked: false, ..SETTINGS.get() });
+        SETTINGS.set(Settings { docked: false });
     }
     preferences::load();
     let at_logon = args.iter().any(|arg| arg == startup::ARG);
@@ -499,7 +517,11 @@ unsafe fn task_manager(window: Handle) {
     let tail = wide("\\Taskmgr.exe");
     if length == 0 || length + tail.len() > path.len() { return; }
     path[length..length + tail.len()].copy_from_slice(&tail);
-    ShellExecuteW(window, ptr::null(), path.as_ptr(), ptr::null(), ptr::null(), 1);
+    use std::os::windows::ffi::OsStringExt;
+    let executable = std::ffi::OsString::from_wide(&path[..length + tail.len() - 1]);
+    if std::process::Command::new(executable).spawn().is_err() {
+        ShellExecuteW(window, ptr::null(), path.as_ptr(), ptr::null(), ptr::null(), 1);
+    }
 }
 
 unsafe fn show_menu(window: Handle) {
@@ -552,7 +574,7 @@ unsafe fn paint(window: Handle) {
 
 unsafe fn draw_panel(dc: Handle, client: Rect, dpi: i32, data: &mut PanelData) {
     let appearance = preferences::appearance();
-    let fonts = data.fonts(dpi);
+    let fonts = data.fonts(dc, dpi);
     let previous_font = SelectObject(dc, if fonts[0] == 0 { GetStockObject(17) } else { fonts[0] });
     let previous_pen = SelectObject(dc, GetStockObject(19));
     let previous_brush = SelectObject(dc, GetStockObject(18));
@@ -563,7 +585,7 @@ unsafe fn draw_panel(dc: Handle, client: Rect, dpi: i32, data: &mut PanelData) {
     for index in 0..5 {
         let left = 3 + index as i32 * 45;
         let width = if index < 4 { 42 } else { 82 };
-        let accent = if SETTINGS.get().mono { rgb(204, 211, 219) } else { appearance.colors[index] };
+        let accent = appearance.colors[index];
         let tile = Rect { left: x(left), right: x(left + width), top: y(3), bottom: y(33) };
         fill(dc, tile, preferences::mix(appearance.background(), accent, 9));
         let values = &data.history[index];
@@ -604,8 +626,12 @@ unsafe fn draw_panel(dc: Handle, client: Rect, dpi: i32, data: &mut PanelData) {
 }
 
 unsafe fn ui_font(height: i32, weight: i32) -> Handle {
+    named_font(height, weight, &wide("Segoe UI"))
+}
+
+unsafe fn named_font(height: i32, weight: i32, family: &[u16]) -> Handle {
     // Prefer TrueType and ClearType for text painted at the monitor's native pixel size.
-    CreateFontW(-height, 0, 0, 0, weight, 0, 0, 0, 1, 4, 0, 5, 0, wide("Segoe UI").as_ptr())
+    CreateFontW(-height, 0, 0, 0, weight, 0, 0, 0, 1, 4, 0, 5, 0, family.as_ptr())
 }
 
 unsafe fn fill(dc: Handle, rect: Rect, color: u32) {

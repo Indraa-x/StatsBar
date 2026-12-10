@@ -1,4 +1,4 @@
-use crate::{draw_panel, fill, put, rgb, ui_font, win::*, PanelData, ACCENT, ICON, INSTANCE, PANEL, SETTINGS, SURFACE, WHITE};
+use crate::{draw_panel, fill, put, rgb, ui_font, win::*, PanelData, ACCENT, ICON, INSTANCE, PANEL, SURFACE, WHITE};
 use std::{cell::{Cell, RefCell}, fs, io, mem, path::{Path, PathBuf}, ptr, time::Instant};
 
 const WINDOW_CLASS: &str = "StatsBar.Appearance";
@@ -10,10 +10,13 @@ const APPLY: i32 = 201;
 const GRAPHS: i32 = 202;
 const RESET: i32 = 203;
 const CLOSE: i32 = 204;
-const MONO_PANEL: i32 = 206;
 const STARTUP: i32 = 207;
-const PANEL_SWITCHES: [(i32, &str); 3] = [
-    (STARTUP, "Iniciar com o Windows"), (MONO_PANEL, "Preto e branco"), (GRAPHS, "Gráficos"),
+const FONT_MENU: i32 = 208;
+const CHOOSE_FONT: i32 = 209;
+const IMPORT_FONT: i32 = 210;
+const DEFAULT_FONT: i32 = 211;
+const PANEL_SWITCHES: [(i32, &str); 2] = [
+    (STARTUP, "Iniciar com o Windows"), (GRAPHS, "Gráficos"),
 ];
 const SLOT: i32 = 100;
 const LABELS: [&str; 7] = ["CPU", "RAM", "GPU", "Disco", "Rede", "Fundo", "Texto"];
@@ -230,19 +233,26 @@ pub fn load() {
     }
     let Some(contents) = files.into_iter().flatten().find_map(|(_, file)| {
         let mut contents = String::new();
-        file.take(4096).read_to_string(&mut contents).ok()?;
+        file.take(160 * 1024).read_to_string(&mut contents).ok()?;
         Some(contents)
     }) else { return; };
     let mut values = DEFAULT;
+    let mut family = "";
+    let mut font_file = None;
     let keys = ["cpu", "ram", "gpu", "disk", "network", "background", "text"];
     for (key, value) in contents.lines().filter_map(|line| line.split_once('=')) {
         if let Some(index) = keys.iter().position(|name| *name == key) {
             if let Some(color) = parse_hex(value) { values.colors[index] = color; }
         } else if key == "graphs" {
             if value == "0" || value == "1" { values.graphs = value == "1"; }
+        } else if key == "font" {
+            family = value;
+        } else if key == "font_file" {
+            font_file = Some(value);
         }
     }
     APPEARANCE.set(values);
+    crate::panel_font::restore(family, font_file);
 }
 
 fn save(path: &Path, value: Appearance) -> io::Result<()> {
@@ -254,6 +264,7 @@ fn save(path: &Path, value: Appearance) -> io::Result<()> {
         let _ = writeln!(body, "{key}={}", hex(color));
     }
     body.push_str(if value.graphs { "graphs=1\n" } else { "graphs=0\n" });
+    crate::panel_font::append_settings(&mut body);
     let temp = path.with_extension(format!("{}.tmp", std::process::id()));
     let result = fs::write(&temp, body).and_then(|()| fs::rename(&temp, path));
     if result.is_err() { let _ = fs::remove_file(temp); }
@@ -367,8 +378,8 @@ fn lower() -> [(i32, &'static str, Rect); 6] {
     [
         (APPLY, "Aplicar HEX", rect(500, 330, 137, 33)),
         (STARTUP, PANEL_SWITCHES[0].1, rect(28, 440, 224, 34)),
-        (MONO_PANEL, PANEL_SWITCHES[1].1, rect(265, 440, 181, 34)),
-        (GRAPHS, PANEL_SWITCHES[2].1, rect(459, 440, 195, 34)),
+        (FONT_MENU, "Fonte personalizada…", rect(265, 440, 181, 34)),
+        (GRAPHS, PANEL_SWITCHES[1].1, rect(459, 440, 195, 34)),
         (RESET, "Restaurar padrão", rect(390, 484, 152, 34)),
         (CLOSE, "Concluir", rect(554, 484, 97, 34)),
     ]
@@ -506,7 +517,6 @@ fn switch_index(id: i32) -> Option<usize> {
 
 fn panel_option(id: i32) -> bool {
     match id {
-        MONO_PANEL => SETTINGS.get().mono,
         GRAPHS => APPEARANCE.get().graphs,
         STARTUP => STARTUP_ENABLED.get(),
         _ => false,
@@ -728,7 +738,6 @@ unsafe fn stop_animation(window: Handle) {
 }
 unsafe fn set_color(window: Handle, color: u32) {
     let index = SELECTED.get();
-    if index < 5 { SETTINGS.set(crate::Settings { mono: false, ..SETTINGS.get() }); }
     let mut current = APPEARANCE.get();
     current.colors[index] = color;
     apply(window, current);
@@ -780,11 +789,6 @@ unsafe fn update_picker(window: Handle, point: Point, drag: Drag) {
     PICKED.set(hsv);
     let mut current = APPEARANCE.get();
     let index = SELECTED.get();
-    let was_mono = index < 5 && SETTINGS.get().mono;
-    if was_mono {
-        SETTINGS.set(crate::Settings { mono: false, ..SETTINGS.get() });
-        update_panel_options(window);
-    }
     let color = hsv.color();
     let color_changed = current.colors[index] != color;
     if color_changed {
@@ -793,8 +797,6 @@ unsafe fn update_picker(window: Handle, point: Point, drag: Drag) {
         SetWindowTextW(GetDlgItem(window, EDIT), wide(&hex(color)).as_ptr());
         InvalidateRect(GetDlgItem(window, SLOT + index as i32), ptr::null(), 0);
         InvalidateRect(window, &color_swatch(), 0);
-    }
-    if color_changed || was_mono {
         redraw_preview();
         if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
     }
@@ -1009,6 +1011,28 @@ unsafe fn command(window: Handle, id: i32) {
         select(window, (id - SLOT) as usize);
     } else {
         match id {
+            FONT_MENU => {
+                let menu = CreatePopupMenu();
+                if menu == 0 { return; }
+                AppendMenuW(menu, 1, 0, wide(&format!("Fonte atual: {}", crate::panel_font::face())).as_ptr());
+                for (action, label) in [(CHOOSE_FONT, "Escolher fonte do Windows…"), (IMPORT_FONT, "Carregar arquivo TTF ou OTF…"), (DEFAULT_FONT, "Usar fonte padrão")] {
+                    AppendMenuW(menu, 0, action as usize, wide(label).as_ptr());
+                }
+                let mut anchor = Rect::default();
+                GetWindowRect(GetDlgItem(window, FONT_MENU), &mut anchor);
+                let chosen = TrackPopupMenu(menu, 0x0102, anchor.left, anchor.bottom, 0, window, ptr::null());
+                DestroyMenu(menu);
+                if chosen != 0 { command(window, chosen); }
+            }
+            CHOOSE_FONT | IMPORT_FONT | DEFAULT_FONT => {
+                let result = if id == DEFAULT_FONT { Ok(Some(crate::panel_font::Choice::default())) }
+                    else { crate::panel_font::choose(window, id == IMPORT_FONT) };
+                match result {
+                    Ok(Some(value)) => { change_font(value); save_notice(window); }
+                    Ok(None) => (),
+                    Err(()) => { MessageBoxW(window, wide("Não foi possível carregar a fonte selecionada.").as_ptr(), wide("Fonte do painel").as_ptr(), 0x30); }
+                }
+            }
             APPLY => apply_hex(window),
             STARTUP => {
                 let result = crate::startup::enabled().and_then(|enabled| {
@@ -1033,16 +1057,8 @@ unsafe fn command(window: Handle, id: i32) {
                 if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
                 save_notice(window);
             }
-            MONO_PANEL => {
-                let mut settings = SETTINGS.get();
-                settings.mono = !settings.mono;
-                SETTINGS.set(settings);
-                if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
-                update_panel_options(window);
-                redraw_preview();
-            }
             RESET => {
-                SETTINGS.set(crate::Settings { mono: false, ..SETTINGS.get() });
+                change_font(crate::panel_font::Choice::default());
                 apply(window, DEFAULT);
             }
             CLOSE => { DestroyWindow(window); }
@@ -1053,6 +1069,14 @@ unsafe fn command(window: Handle, id: i32) {
 
 unsafe fn make_fonts() -> [Handle; 3] {
     [(27, 500), (15, 400), (13, 400)].map(|(height, weight)| ui_font(scaled(height), weight))
+}
+
+unsafe fn change_font(value: crate::panel_font::Choice) {
+    PANEL.with_borrow_mut(|panel| panel.drop_fonts());
+    PREVIEW.with_borrow_mut(|panel| panel.drop_fonts());
+    crate::panel_font::set(value);
+    redraw_preview();
+    if SURFACE.get() != 0 { InvalidateRect(SURFACE.get(), ptr::null(), 0); }
 }
 
 unsafe fn switch_thumb(dc: Handle, left: f32, width: f32, track: u32, color: u32) {
@@ -1287,6 +1311,7 @@ unsafe fn draw_button(dc: Handle, item: &DrawItem) {
         let border = if keyboard_focus { FOCUS_EDGE } else if strong { background } else { EDGE };
         round(dc, bounds, BG, background, border, 18);
         let caption = match id {
+            FONT_MENU => "Fonte personalizada…",
             APPLY => "Aplicar HEX",
             RESET => "Restaurar padrão",
             CLOSE => "Concluir",
