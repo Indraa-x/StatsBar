@@ -12,8 +12,10 @@ const RESET: i32 = 203;
 const CLOSE: i32 = 204;
 const SHOW_PANEL: i32 = 205;
 const MONO_PANEL: i32 = 206;
-const PANEL_SWITCHES: [(i32, &str); 3] = [
+const STARTUP: i32 = 207;
+const PANEL_SWITCHES: [(i32, &str); 4] = [
     (SHOW_PANEL, "Mostrar painel"), (MONO_PANEL, "Preto e branco"), (GRAPHS, "Gráficos"),
+    (STARTUP, "Iniciar com o Windows"),
 ];
 const SLOT: i32 = 100;
 const LABELS: [&str; 7] = ["CPU", "RAM", "GPU", "Disco", "Rede", "Fundo", "Texto"];
@@ -127,7 +129,7 @@ const DEFAULT: Appearance = Appearance {
 };
 
 #[derive(Clone, Copy)]
-enum Notice { None, Saved, Invalid }
+enum Notice { None, Saved, Invalid, StartupError, StartupPathTooLong }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Drag { Hue, Shade }
 #[derive(Clone, Copy)]
@@ -190,6 +192,7 @@ thread_local! {
     static DPI: Cell<i32> = const { Cell::new(96) };
     static FONTS: Cell<[Handle; 3]> = const { Cell::new([0; 3]) };
     static NOTICE: Cell<Notice> = const { Cell::new(Notice::None) };
+    static STARTUP_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PREVIEW: RefCell<PanelData> = RefCell::new(PanelData::new());
     static PICKED: Cell<Hsv> = const { Cell::new(Hsv { hue: 0.0, saturation: 0.0, value: 1.0 }) };
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
@@ -310,6 +313,7 @@ pub unsafe fn open() {
     SELECTED.set(0);
     PICKED.set(Hsv::from_color(APPEARANCE.get().colors[0]));
     NOTICE.set(Notice::None);
+    STARTUP_ENABLED.set(crate::startup::enabled().unwrap_or(false));
     let x = monitor.work.left + (monitor.work.width() - outer.width()).max(0) / 2;
     let y = monitor.work.top + (monitor.work.height() - outer.height()).max(0) / 2;
     let window = CreateWindowExW(0x10000, class_name.as_ptr(), wide("StatsBar · Aparência").as_ptr(),
@@ -361,12 +365,13 @@ fn color_swatch() -> Rect { rect(500, 219, 137, 35) }
 fn notice_bounds() -> Rect { rect(277, 387, 374, 18) }
 fn edit_bounds() -> Rect { rect(500, 288, 137, 32) }
 fn edit_text_bounds() -> Rect { rect(511, 295, 115, 20) }
-fn lower() -> [(i32, &'static str, Rect); 6] {
+fn lower() -> [(i32, &'static str, Rect); 7] {
     [
         (APPLY, "Aplicar HEX", rect(500, 330, 137, 33)),
         (SHOW_PANEL, PANEL_SWITCHES[0].1, rect(28, 440, 198, 34)),
         (MONO_PANEL, PANEL_SWITCHES[1].1, rect(242, 440, 198, 34)),
         (GRAPHS, "Gráficos", rect(456, 440, 198, 34)),
+        (STARTUP, PANEL_SWITCHES[3].1, rect(28, 484, 234, 34)),
         (RESET, "Restaurar padrão", rect(390, 484, 152, 34)),
         (CLOSE, "Concluir", rect(554, 484, 97, 34)),
     ]
@@ -508,6 +513,7 @@ fn panel_option(id: i32) -> bool {
         SHOW_PANEL => settings.enabled,
         MONO_PANEL => settings.mono,
         GRAPHS => APPEARANCE.get().graphs,
+        STARTUP => STARTUP_ENABLED.get(),
         _ => false,
     }
 }
@@ -1013,6 +1019,21 @@ unsafe fn command(window: Handle, id: i32) {
     } else {
         match id {
             APPLY => apply_hex(window),
+            STARTUP => {
+                let result = crate::startup::enabled().and_then(|enabled| {
+                    STARTUP_ENABLED.set(enabled);
+                    crate::startup::set_enabled(!enabled)?;
+                    STARTUP_ENABLED.set(!enabled);
+                    Ok(())
+                });
+                NOTICE.set(match result {
+                    Ok(()) => Notice::None,
+                    Err(error) if error.kind() == io::ErrorKind::InvalidInput => Notice::StartupPathTooLong,
+                    Err(_) => Notice::StartupError,
+                });
+                InvalidateRect(window, &notice_bounds(), 0);
+                update_panel_options(window);
+            }
             GRAPHS => {
                 let appearance = APPEARANCE.get();
                 APPEARANCE.set(Appearance { graphs: !appearance.graphs, ..appearance });
@@ -1194,6 +1215,8 @@ unsafe fn paint(window: Handle, dc: Handle, damage: Rect) {
             Notice::None => ("", MUTED),
             Notice::Saved => ("Preferências salvas.", rgb(133, 216, 180)),
             Notice::Invalid => ("Use um HEX de 6 dígitos, como #86A7FF.", rgb(248, 166, 153)),
+            Notice::StartupError => ("Não foi possível alterar a inicialização no Windows.", rgb(248, 166, 153)),
+            Notice::StartupPathTooLong => ("Mova o StatsBar para um caminho mais curto.", rgb(248, 166, 153)),
         };
         put(dc, detail, scaled(277), scaled(389), color, text);
     }

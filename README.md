@@ -33,10 +33,13 @@ Abra [Releases](https://github.com/Indraa-x/StatsBar/releases) e procure **Stats
 | **Disco e rede** | Tempo ativo do disco e taxas de download e upload |
 | **Personalização** | Roda de cores, código HEX, gráficos opcionais e modo preto e branco |
 | **Tela cheia** | O painel se recolhe ao detectar uma janela em tela cheia no monitor da barra e volta quando você sai |
+| **Inicialização** | Opção para iniciar em segundo plano ao entrar no Windows |
 
 ## Usar
 
 Abra o executável para mostrar o painel e a personalização. **Concluir** mantém o painel em segundo plano. O menu perto do relógio oferece **Personalizar…** e **Sair**. Use `--sem-menu` para iniciar sem abrir a personalização. O painel se recolhe ao detectar tela cheia no monitor da barra.
+
+Em **Personalizar…**, ative **Iniciar com o Windows** para carregar o painel e o ícone perto do relógio ao entrar na sua conta, com a janela de personalização fechada. A opção começa desativada. Guarde o executável em uma pasta fixa. Se mudar o executável de lugar, desative e reative a opção na nova cópia.
 
 As cores e a opção **Gráficos** são salvas em `%LOCALAPPDATA%\StatsBar\appearance.ini`. Se essa pasta estiver indisponível, o app tenta gravar `StatsBar.appearance.ini` ao lado do executável. **Mostrar painel** e **Preto e branco** duram pela sessão. O app lê contadores locais do Windows e não envia telemetria.
 
@@ -55,5 +58,5 @@ O executável compilado fica em `target/release/StatsBar.exe`. O Cargo não prec
 `StatsBar-Rust.exe` está sem assinatura digital. SHA-256 do binário distribuído:
 
 ```text
-afb4b6ba8ce6a6f6e2d25013ae662d227a106af86f54d0dc9fa2d331220a060b
+ad88955bec93658ff81303746b347d0d1fee13de331e5af07d8a670da8065983
 ```

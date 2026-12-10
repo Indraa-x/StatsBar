@@ -3,6 +3,7 @@
 mod gpu;
 mod metrics;
 mod preferences;
+mod startup;
 mod win;
 
 use metrics::{Metrics, Sample};
@@ -109,15 +110,20 @@ fn main() {
         SETTINGS.set(Settings { docked: false, ..SETTINGS.get() });
     }
     preferences::load();
-    let open_settings = !args.iter().any(|arg| arg == "--sem-menu");
-    unsafe { run(open_settings) }
+    let at_logon = args.iter().any(|arg| arg == startup::ARG);
+    let open_settings = !at_logon && !args.iter().any(|arg| arg == "--sem-menu");
+    unsafe { run(open_settings, at_logon) }
 }
 
-unsafe fn run(open_settings: bool) {
+unsafe fn run(open_settings: bool, at_logon: bool) {
     let identity = wide("Local\\StatsBar.Native.Panel");
     let mut mutex = CreateMutexW(ptr::null_mut(), 0, identity.as_ptr());
     if mutex == 0 { return; }
     let already_running = GetLastError() == 183;
+    if already_running && at_logon {
+        CloseHandle(mutex);
+        return;
+    }
     let class_name = wide(CLASS);
     let host_name = wide(CONTROLLER);
     let title = wide(TITLE);
